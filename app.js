@@ -12,6 +12,45 @@ const hit=data.candidates?.[0];if(!hit||hit.score<95||!['PointAddress','StreetAd
 function simulate(order,groups,m,start,service){let t=start,last=0,km=0,late=0,delay=0;const rows=[];for(const i of order){t+=m.durations[last][i]/60;km+=m.distances[last][i]/1000;for(const s of groups[i-1].jobs){t=Math.max(t,s.from)+service;const over=Math.max(0,t-s.to);late+=Number(over>0);delay+=over;rows.push({s,t,over})}last=i}return {order:[...order],rows,km,late,delay,t}}
 function solve(groups,m,start,service){const a=groups.map((_,i)=>i+1);let best;function consider(order){const v=simulate(order,groups,m,start,service);if(!best||v.late<best.late||v.late===best.late&&(v.delay<best.delay||v.delay===best.delay&&(el('objective').value==='time'?(v.t<best.t||v.t===best.t&&v.km<best.km):(v.km<best.km||v.km===best.km&&v.t<best.t))))best=v}
 consider(a);if(a.length<=9){function visit(k){if(k===a.length){consider(a);return}for(let j=k;j<a.length;j++){[a[k],a[j]]=[a[j],a[k]];visit(k+1);[a[k],a[j]]=[a[j],a[k]]}}visit(0)}else{consider([...a].sort((i,j)=>groups[i-1].jobs[0].to-groups[j-1].jobs[0].to));for(let pass=0;pass<6;pass++){const base=best.order;for(let i=0;i<a.length;i++)for(let j=0;j<a.length;j++){const copy=[...base];copy.splice(j,0,...copy.splice(i,1));consider(copy)}if(base===best.order)break}}return best}
+function mapsSegments(rows, groups, points) {
+  const places = [];
+  for (const {s} of rows) {
+    const building = groups.findIndex(group => group.jobs.includes(s)) + 1;
+    if (places.at(-1)?.building === building) places.at(-1).ids.push(s.id);
+    else places.push({building, ids: [s.id]});
+  }
+  const coordinate = i => points[i].slice().reverse().join(',');
+  const segments = [];
+  for (let i = 0; i < places.length; i += 4) {
+    const part = places.slice(i, i + 4);
+    const query = new URLSearchParams({
+      api: '1', travelmode: 'driving',
+      origin: coordinate(i ? places[i - 1].building : 0),
+      destination: coordinate(part.at(-1).building)
+    });
+    if (part.length > 1) query.set('waypoints', part.slice(0,-1).map(p => coordinate(p.building)).join('|'));
+    segments.push({url: 'https://www.google.com/maps/dir/?' + query, ids: part.flatMap(p => p.ids)});
+  }
+  return segments;
+}
+function showMaps(rows, groups, points) {
+  const section = document.createElement('section');
+  const title = document.createElement('h2');
+  title.textContent = '用 Google Maps 行完整路線';
+  section.append(title);
+  const segments = mapsSegments(rows, groups, points);
+  segments.forEach(({url, ids}, i) => {
+    const line = document.createElement('p');
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = '開啟第 ' + (i + 1) + '／' + segments.length + ' 段　·　' + ids.map(id => '#' + id).join(' → ');
+    line.append(link);
+    section.append(line);
+  });
+  el('result').append(section);
+}
 el('go').onclick=async()=>{reset();const button=el('go');button.disabled=true;fields.forEach(id=>el(id).disabled=true);try{const groups=[],ids=new Set(),start=minutes(el('start').value),service=Number(el('service').value);if(!el('origin').value.trim())throw Error('請輸入取貨站或出發位置');if(service<1||service>120)throw Error('每站請填 1 至 120 分鐘');const lines=el('stops').value.trim().split(/\n/).filter(x=>x.trim());if(!lines.length||lines.length>60)throw Error('請輸入 1 至 60 個 stops');
 for(const line of lines){const parts=line.split('|').map(x=>x.trim());const [id,addr,unit,f,d]=parts;if(parts.length!==5||!/^([1-9]\d*)$/.test(id)||!addr||ids.has(id))throw Error('請核對欄位及重複站號：'+line);ids.add(id);const from=minutes(f),to=minutes(d);if(from>to)throw Error('截止時間早於開始時間：'+id);let g=groups.find(x=>x.addr.toLowerCase()===addr.toLowerCase());if(!g){g={addr,jobs:[]};groups.push(g)}g.jobs.push({id,addr,unit,from,to,line})}
 let points=[];for(const addr of [el('origin').value,...groups.map(x=>x.addr)]){el('msg').textContent='正在定位 '+addr;points.push(await locate(addr))}
@@ -29,6 +68,7 @@ if(diff<0||originalRank[diff]<candidateRank[diff])v=baseline;
 const summary=(name,r)=>name+'：'+r.km.toFixed(1)+' km · '+Math.round(r.t-start)+' 分鐘 · '+clock(r.t)+' 完成 · '+r.late+' 站逾時';
 const dt=Math.round(baseline.t-v.t),dk=baseline.km-v.km;
 el('msg').textContent=[summary('Flex 原次序',baseline),summary('建議次序',v),'預計'+(dt>=0?'節省':'增加')+' '+Math.abs(dt)+' 分鐘，'+(dk>=0?'少行':'多行')+' '+Math.abs(dk).toFixed(1)+' km','原站序　'+jobs.map(j=>j.s.id).join(' → '),'建議站序　'+v.rows.map(r=>r.s.id).join(' → ')].join('\n');
+showMaps(v.rows,groups,points);
 for(const {s,t,over} of v.rows){const row=document.createElement('article'),title=document.createElement('strong'),p=document.createElement('p'),link=document.createElement('a'),done=document.createElement('button');title.textContent='Flex #'+s.id+'　'+clock(t)+' 送完'+(over?'　逾時 '+Math.ceil(over)+' 分鐘':'');p.textContent=s.addr+(s.unit?'　單位 '+s.unit:'');link.textContent='開啟導航 ↗　';link.href='https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(points[groups.findIndex(g=>g.jobs.includes(s))+1].slice().reverse().join(','));link.target='_blank';done.textContent='已送達';done.onclick=()=>{el('stops').value=lines.filter(x=>x!==s.line).join('\n');el('origin').value=s.addr;const now=new Date();el('start').value=clock(now.getHours()*60+now.getMinutes());fields.forEach(id=>localStorage.setItem('flex2-'+id,el(id).value));reset();el('msg').textContent=el('stops').value?'已更新起點及時間，請重新計算餘下站點。':'全部完成'};row.append(title,p,link,done);el('result').append(row)}
 }catch(e){el('msg').textContent=e.message}finally{button.disabled=false;fields.forEach(id=>el(id).disabled=false)}};
 if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js');
