@@ -1,8 +1,13 @@
 const el=id=>document.getElementById(id);
 const pickup=new URLSearchParams(location.hash.slice(1)).get('pickup');
 if(pickup){localStorage.setItem('flex-pickup',pickup);history.replaceState(null,'',location.pathname+location.search)}
-const origin=localStorage.getItem('flex-pickup');
-el('depot').textContent=origin?'取貨站 · '+origin:'請先用取貨站設定連結開啟一次';
+const depot=el('depot');
+depot.value=localStorage.getItem('flex-pickup')||'';
+depot.oninput=()=>{
+ localStorage.setItem('flex-pickup',depot.value.trim());
+ el('result').replaceChildren();
+ el('msg').textContent='';
+};
 el('stops').value=(localStorage.getItem('flex3-stops')??localStorage.getItem('flex2-stops')??'').split('\n').map(line=>line.split('|').slice(0,3).join('|')).join('\n');
 el('stops').oninput=()=>{localStorage.setItem('flex3-stops',el('stops').value);el('result').replaceChildren();el('msg').textContent=''};
 async function json(url){const response=await fetch(url,{signal:AbortSignal.timeout(25000)});if(!response.ok)throw Error('地圖服務未能連線，請重試');return response.json()}
@@ -81,7 +86,8 @@ el('go').onclick=async()=>{
  const result=el('result'),msg=el('msg');result.replaceChildren();
  for(const id of ['go','pics','apply','stops'])el(id).disabled=true;
  try{
-  if(!origin)throw Error('請先用取貨站設定連結開啟一次');
+  const origin=depot.value.trim();
+  if(!origin){depot.focus();throw Error('請喺頁頂輸入取貨站地址，再撳計算。已匯入嘅站點會保留。')}
   const ids=new Set();
   const jobs=el('stops').value.split(/\n/).filter(line=>line.trim()).map(line=>{
    const [id,addr,unit='']=line.split('|').map(x=>x.trim());
@@ -96,6 +102,7 @@ el('go').onclick=async()=>{
    group.jobs.push(s);s.building=groups.indexOf(group)+1
   }
   const points=[];
+  depot.disabled=true;
   for(const addr of [origin,...groups.map(g=>g.addr)]){msg.textContent='正在定位 '+addr;points.push(await locate(addr))}
   msg.textContent='正在比較道路距離…';
   const {distances:m}=await json('https://router.project-osrm.org/table/v1/driving/'+points.map(p=>p.join(',')).join(';')+'?annotations=distance');
@@ -105,6 +112,6 @@ el('go').onclick=async()=>{
   const km=d=>(d/1000).toFixed(1)+' km';
   msg.textContent='Amazon 原次序　'+km(before)+'\n'+jobs.map(s=>'#'+s.id).join(' → ')+'\n\n建議次序　'+km(Math.min(before,after))+'\n'+sorted.map(s=>'#'+s.id).join(' → ')+'\n\n預計少行 '+km(Math.max(0,before-after));
   showMaps(sorted.map(s=>({s})),groups,points)
- }catch(e){msg.textContent=e.message}finally{for(const id of ['go','pics','apply','stops'])el(id).disabled=false}
+ }catch(e){msg.textContent=e.message}finally{depot.disabled=false;for(const id of ['go','pics','apply','stops'])el(id).disabled=false}
 };
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
