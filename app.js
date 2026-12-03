@@ -2,7 +2,8 @@ const el=id=>document.getElementById(id);
 const pickup=new URLSearchParams(location.hash.slice(1)).get('pickup');
 if(pickup){localStorage.setItem('flex-pickup',pickup);history.replaceState(null,'',location.pathname+location.search)}
 const depot=el('depot');
-depot.value=localStorage.getItem('flex-pickup')||'';
+const savedDepot=(localStorage.getItem('flex-pickup')||'').trim();
+depot.value=(!savedDepot||savedDepot.toLowerCase()==='6635 106 ave se, calgary')?depot.defaultValue:savedDepot;
 depot.oninput=()=>{
  localStorage.setItem('flex-pickup',depot.value.trim());
  el('result').replaceChildren();
